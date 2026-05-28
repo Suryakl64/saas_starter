@@ -10,9 +10,15 @@ export async function getSession() {
   return { supabase, session };
 }
 
+/** Validates the session with Supabase Auth (use in API routes and server actions). */
 export async function getSessionUser(): Promise<SupabaseUser | null> {
-  const { session } = await getSession();
-  return session?.user ?? null;
+  const supabase = await createServerSupabaseClient();
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+  if (error || !user) return null;
+  return user;
 }
 
 /**

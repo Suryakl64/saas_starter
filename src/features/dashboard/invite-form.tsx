@@ -43,7 +43,12 @@ export function InviteForm({ organizationId, actorRole }: Props) {
             const result = await inviteMemberAction(fd);
             toast({
               title: "Invitation created",
-              description: result.link ? `Share link: ${result.link}` : "Invite sent.",
+              description:
+                result.emailed
+                  ? `Email sent to ${String(fd.get("email"))}`
+                  : result.link
+                    ? `Share link: ${result.link} (add RESEND_API_KEY to send email)`
+                    : "Invite created.",
             });
             router.refresh();
             (e.target as HTMLFormElement).reset();

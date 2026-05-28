@@ -12,6 +12,12 @@ import { inviteMemberSchema } from "@/lib/validations/invite";
 import { roleHasPermission } from "@/lib/rbac";
 import { logActivity } from "@/lib/activity";
 import { PLAN_LIMITS } from "@/lib/plan-limits";
+import { sendEmail } from "@/lib/email/resend";
+import {
+  buildInviteEmailHtml,
+  buildInviteEmailText,
+} from "@/lib/email/invite-template";
+import { notifyOrgMembers, createNotification } from "@/lib/notifications";
 
 export async function setActiveOrganization(organizationId: string) {
   const user = await getSessionUser();
@@ -149,14 +155,90 @@ export async function inviteMemberAction(formData: FormData) {
 
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
   const link = `${appUrl}/invite/${token}`;
-  if (process.env.RESEND_API_KEY) {
-    // Hook Resend here; omitted to avoid mandatory dependency
-  } else {
-    console.info(`[invite] ${parsed.data.email} → ${link}`);
-  }
+
+  const org = membership.organization;
+  const inviter = await prisma.user.findUnique({ where: { id: user.id } });
+  const inviterName = inviter?.fullName ?? inviter?.email ?? "A teammate";
+
+  await sendEmail({
+    to: parsed.data.email,
+    subject: `You're invited to join ${org.name}`,
+    html: buildInviteEmailHtml({
+      organizationName: org.name,
+      inviterName,
+      role: invite.role,
+      acceptUrl: link,
+      expiresAt,
+    }),
+    text: buildInviteEmailText({
+      organizationName: org.name,
+      inviterName,
+      role: invite.role,
+      acceptUrl: link,
+      expiresAt,
+    }),
+  });
+
+  await createNotification({
+    userId: user.id,
+    organizationId,
+    type: "invite.sent",
+    title: "Invitation sent",
+    body: `Invite sent to ${parsed.data.email}`,
+    link: "/dashboard/team",
+  });
 
   revalidatePath("/dashboard/team");
-  return { token, link };
+  return { token, link, emailed: !!process.env.RESEND_API_KEY };
+}
+
+export async function resendInviteAction(inviteId: string, organizationId: string) {
+  const user = await getSessionUser();
+  if (!user) throw new Error("Unauthorized");
+
+  const membership = await prisma.membership.findUnique({
+    where: { userId_organizationId: { userId: user.id, organizationId } },
+    include: { organization: true },
+  });
+  if (!membership || !roleHasPermission(membership.role, "inviteCreate")) {
+    throw new Error("Forbidden");
+  }
+
+  const invite = await prisma.invite.findFirst({
+    where: { id: inviteId, organizationId, acceptedAt: null },
+  });
+  if (!invite) throw new Error("Invite not found");
+  if (invite.expiresAt < new Date()) {
+    throw new Error("Invite expired — create a new invite");
+  }
+
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  const link = `${appUrl}/invite/${invite.token}`;
+  const inviter = await prisma.user.findUnique({ where: { id: user.id } });
+  const inviterName = inviter?.fullName ?? inviter?.email ?? "A teammate";
+
+  await sendEmail({
+    to: invite.email,
+    subject: `Reminder: join ${membership.organization.name}`,
+    html: buildInviteEmailHtml({
+      organizationName: membership.organization.name,
+      inviterName,
+      role: invite.role,
+      acceptUrl: link,
+      expiresAt: invite.expiresAt,
+    }),
+    text: buildInviteEmailText({
+      organizationName: membership.organization.name,
+      inviterName,
+      role: invite.role,
+      acceptUrl: link,
+      expiresAt: invite.expiresAt,
+    }),
+  });
+
+  await logActivity(organizationId, user.id, "invite.resent", { email: invite.email });
+  revalidatePath("/dashboard/team");
+  return { link };
 }
 
 export async function cancelInviteAction(inviteId: string, organizationId: string) {
@@ -290,6 +372,15 @@ export async function acceptInviteAction(token: string) {
         metadata: { email },
       },
     });
+  });
+
+  await notifyOrgMembers({
+    organizationId: invite.organizationId,
+    excludeUserId: user.id,
+    type: "member.joined",
+    title: "New team member",
+    body: `${email} joined the workspace`,
+    link: "/dashboard/team",
   });
 
   const jar = await cookies();

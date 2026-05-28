@@ -18,6 +18,16 @@ import {
 } from "@/components/ui/dropdown-menu";
 type Props = { nav: DashboardNavProps };
 
+type SidebarUserNavProps = Props & {
+  variant?: "icon" | "default";
+};
+
+// Sidebar variant used by DashboardShell.
+// Keeps compatibility with existing imports/props in DashboardShell.
+export function SidebarUserNav({ nav }: SidebarUserNavProps) {
+  return <UserMenu nav={nav} />;
+}
+
 export function UserMenu({ nav }: Props) {
   const router = useRouter();
   const supabase = createClient();

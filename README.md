@@ -2,7 +2,7 @@
 
 Production-oriented boilerplate for B2B SaaS: **Next.js 15 (App Router)**, **TypeScript**, **Tailwind**, **shadcn-style UI**, **Supabase Auth + Postgres**, **Prisma**, **Stripe subscriptions**, **TanStack Query**, **Zod**, and **React Hook Form**.
 
-The experience is modeled after modern workspace products (Notion / Linear / Slack): sidebar navigation, organization switcher, command palette (**⌘K**), dark mode, toasts, and role-aware team tooling.
+The experience is modeled after modern workspace products (Notion / Linear / Slack): sidebar navigation, organization switcher, command palette (**⌘K**), dark mode, toasts, role-aware team tooling, plus an AI workspace layer.
 
 ## Features
 
@@ -12,8 +12,14 @@ The experience is modeled after modern workspace products (Notion / Linear / Sla
 | **Multi-tenant orgs** | Many orgs per user; HTTP-only `active_org_id` cookie; Prisma models: `users`, `organizations`, `memberships`, `invites`, `subscriptions`, `activity_logs`, `api_keys`. |
 | **RBAC** | Roles: `owner`, `admin`, `member`. Central permission map in `src/lib/rbac.ts`; enforced in server actions. |
 | **Invites** | Tokenized invites, expiry, accept flow at `/invite/[token]`, cancel from team page. |
+| **AI assistant** | `/dashboard/assistant` with streaming chat responses (SSE), conversation history (`ai_chats`, `ai_messages`), markdown output, and workspace-aware context. |
+| **AI summaries + email** | Activity summary generation on `/dashboard/activity` and AI email generation on `/dashboard/emails` with tone selection, copy, and regenerate actions. |
+| **RAG documents** | Upload PDF/TXT/MD in `/dashboard/documents`, chunk + embed + retrieval, then ask questions with citation snippets. |
+| **Realtime + notifications** | Supabase Realtime for live activity/notification updates, notification center with unread badges, mark-read actions, and org event notifications. |
+| **Storage** | Supabase Storage integration for `avatars`, `documents`, and `workspace-assets` buckets. |
+| **Analytics** | `/dashboard/analytics` with activity trends, member engagement charts, and AI-oriented recommendations. |
 | **Stripe** | Checkout, customer portal, webhooks (`checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`), plan-aware **Free (max 3 members)** vs **Pro/Enterprise (unlimited)**. |
-| **Dashboard** | `/dashboard`, `/dashboard/team`, `/dashboard/billing`, `/dashboard/settings`, `/dashboard/onboarding`, analytics cards, activity feed. |
+| **Dashboard** | `/dashboard`, `/dashboard/assistant`, `/dashboard/analytics`, `/dashboard/documents`, `/dashboard/emails`, `/dashboard/team`, `/dashboard/billing`, `/dashboard/settings`, `/dashboard/onboarding`, activity feed. |
 | **Security** | Server actions + Zod; optional **RLS** SQL in `supabase/migrations/`; rate limiting helper + `/api/health` demo; secrets only on server. |
 
 ## Quick start
@@ -48,20 +54,41 @@ npx prisma migrate dev
 
 Optional: apply Row Level Security policies from `supabase/migrations/20250512000001_rls.sql` in the Supabase SQL editor (recommended if you expose PostgREST/Realtime to end users). The Next.js server uses Prisma with your connection string (typically **service role / direct** for migrations and app writes).
 
-### 4. Stripe
+### 4. Realtime + storage bootstrap (Supabase)
+
+After DB schema is applied, run:
+
+```sql
+-- scripts/supabase-ai-setup.sql
+alter publication supabase_realtime add table activity_logs;
+alter publication supabase_realtime add table notifications;
+```
+
+And create storage buckets (SQL or Dashboard):
+- `avatars` (public)
+- `documents` (private)
+- `workspace-assets` (private)
+
+You can use the ready script at `scripts/supabase-ai-setup.sql`.
+
+### 5. Stripe
 
 1. Create **Products** with recurring prices for **Pro** and **Enterprise**.
 2. Set `STRIPE_PRICE_PRO` and `STRIPE_PRICE_ENTERPRISE` to those price IDs.
 3. For local webhooks, use `stripe listen --forward-to localhost:3000/api/webhooks/stripe` and set `STRIPE_WEBHOOK_SECRET` from the CLI output.
 4. In production, add the HTTPS webhook endpoint in the Stripe dashboard with the same secret.
 
-### 5. Run
+### 6. Run
 
 ```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000), sign up, create a workspace, and explore the dashboard.
+Open [http://localhost:3000](http://localhost:3000), sign up, create a workspace, and explore:
+- `/dashboard/assistant` for AI chat
+- `/dashboard/activity` for AI summary
+- `/dashboard/emails` for generated emails
+- `/dashboard/documents` for RAG upload + Q&A
 
 ### Optional seed
 
@@ -70,6 +97,11 @@ If `SUPABASE_SERVICE_ROLE_KEY` is set, `npm run db:seed` can create a demo auth 
 ## Environment variables
 
 See `.env.example` for all keys. **Never** expose `SUPABASE_SERVICE_ROLE_KEY`, `STRIPE_SECRET_KEY`, or `STRIPE_WEBHOOK_SECRET` to the client.
+
+For AI + email features, set:
+- `GEMINI_API_KEY`
+- `RESEND_API_KEY` (optional, enables real invite email sending)
+- `RESEND_FROM_EMAIL` (recommended sender)
 
 **Supabase pooler + Prisma:** If `DATABASE_URL` uses the host `*.pooler.supabase.com`, it must include **`pgbouncer=true`** in the query string (e.g. `?pgbouncer=true`). Otherwise you may see Postgres **`prepared statement "s0" does not exist`** (code 26000). Run `npm run check:db-url` — it warns if this is missing.
 
@@ -85,9 +117,9 @@ See `.env.example` for all keys. **Never** expose `SUPABASE_SERVICE_ROLE_KEY`, `
 ## Project structure (high level)
 
 - `src/app` — App Router routes (marketing, auth, dashboard, invite, webhooks, auth callback).
-- `src/features` — Feature modules (`auth` forms, `organizations` actions, `billing`, dashboard UI).
+- `src/features` — Feature modules (`auth`, `organizations`, `billing`, `ai`, `documents`, `analytics`, dashboard UI).
 - `src/components/ui` — Reusable primitives (shadcn-style).
-- `src/lib` — Supabase clients, Prisma, Stripe, RBAC, validation, rate limit, dashboard context.
+- `src/lib` — Supabase clients, Prisma, Stripe, RBAC, AI providers/guards/RAG, validation, rate limit, dashboard context.
 - `prisma` — Schema + migrations + optional seed.
 - `supabase/migrations` — RLS policies to run in Supabase SQL.
 
@@ -102,6 +134,7 @@ See `.env.example` for all keys. **Never** expose `SUPABASE_SERVICE_ROLE_KEY`, `
 | `npm run db:push` | Push schema (prototyping) |
 | `npm run db:seed` | Optional demo data |
 | `npm run db:studio` | Prisma Studio |
+| `npm run check:db-url` | Validate Supabase DB URLs / ports |
 
 ## License
 

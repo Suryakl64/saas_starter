@@ -1,5 +1,5 @@
 import { getDashboardContext, toNavProps } from "@/lib/dashboard/context";
-import { DashboardSidebar } from "@/features/dashboard/dashboard-sidebar";
+import { DashboardShell } from "@/features/dashboard/dashboard-shell";
 import { CreateWorkspaceForm } from "@/features/dashboard/create-workspace-form";
 
 export const dynamic = "force-dynamic";
@@ -8,18 +8,17 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const ctx = await getDashboardContext();
   const nav = toNavProps(ctx);
 
+  if (!ctx.organization) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-muted/20 p-6">
+        <CreateWorkspaceForm />
+      </div>
+    );
+  }
+
   return (
-    <div className="flex min-h-screen bg-background">
-      {ctx.organization ? <DashboardSidebar nav={nav} /> : null}
-      <main className="flex flex-1 flex-col">
-        {ctx.organization ? (
-          <div className="flex-1 overflow-y-auto p-6 md:p-10">{children}</div>
-        ) : (
-          <div className="flex flex-1 items-center justify-center bg-muted/20 p-6">
-            <CreateWorkspaceForm />
-          </div>
-        )}
-      </main>
-    </div>
+    <DashboardShell nav={nav}>
+      <div className="p-6 md:p-10">{children}</div>
+    </DashboardShell>
   );
 }

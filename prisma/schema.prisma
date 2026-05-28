@@ -41,11 +41,14 @@ model User {
   createdAt  DateTime @default(now()) @map("created_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
 
-  ownedOrganizations Organization[] @relation("OrgOwner")
+  ownedOrganizations Organization[]     @relation("OrgOwner")
   memberships        Membership[]
-  invitesAccepted    Invite[]       @relation("InviteAcceptedBy")
+  invitesAccepted    Invite[]             @relation("InviteAcceptedBy")
   activityLogs       ActivityLog[]
   apiKeys            ApiKey[]
+  aiChats            AiChat[]
+  uploadedDocuments  UploadedDocument[]
+  notifications      Notification[]
 
   @@map("users")
 }
@@ -58,11 +61,15 @@ model Organization {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  owner         User           @relation("OrgOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  owner         User               @relation("OrgOwner", fields: [ownerId], references: [id], onDelete: Restrict)
   memberships   Membership[]
   invites       Invite[]
   subscription  Subscription?
   activityLogs  ActivityLog[]
+  aiChats       AiChat[]
+  documents     UploadedDocument[]
+  notifications Notification[]
+  aiUsageLogs   AiUsageLog[]
 
   @@index([ownerId])
   @@map("organizations")
@@ -146,4 +153,97 @@ model ApiKey {
 
   @@index([userId])
   @@map("api_keys")
+}
+
+model AiChat {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  title          String?
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages     AiMessage[]
+
+  @@index([organizationId, userId, updatedAt])
+  @@map("ai_chats")
+}
+
+model AiMessage {
+  id        String   @id @default(uuid()) @db.Uuid
+  chatId    String   @map("chat_id") @db.Uuid
+  role      String
+  content   String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+
+  chat AiChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  @@index([chatId, createdAt])
+  @@map("ai_messages")
+}
+
+model UploadedDocument {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  name           String
+  mimeType       String   @map("mime_type")
+  storagePath    String   @map("storage_path")
+  sizeBytes      Int      @map("size_bytes")
+  status         String   @default("processing")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chunks       DocumentChunk[]
+
+  @@index([organizationId, createdAt])
+  @@map("uploaded_documents")
+}
+
+model DocumentChunk {
+  id         String @id @default(uuid()) @db.Uuid
+  documentId String @map("document_id") @db.Uuid
+  content    String @db.Text
+  chunkIndex Int    @map("chunk_index")
+  embedding  Json?
+
+  document UploadedDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+  @@map("document_chunks")
+}
+
+model Notification {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  organizationId String?   @map("organization_id") @db.Uuid
+  type           String
+  title          String
+  body           String?
+  link           String?
+  readAt         DateTime? @map("read_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}
+
+model AiUsageLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  feature        String
+  tokensEstimate Int?     @map("tokens_estimate")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+  @@map("ai_usage_logs")
 }
